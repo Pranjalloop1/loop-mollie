@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Order status · subscription</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+.wrap{max-width:1040px;margin:0 auto;padding:28px 24px 140px}
+h1{font-size:24px;margin:0 0 4px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:20px}
+.card{padding:18px}
+.card h3{margin:0 0 12px;font-size:15px}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.tl li:first-child{border-top:0}
+.tl .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none;background:#eee;color:#888}
+.tl .ok .ic{background:var(--ok-bg);color:var(--ok)}
+.tl .wait .ic{background:var(--warn-bg);color:var(--warn)}
+.tl .bad .ic{background:var(--bad-bg);color:var(--bad)}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;font-size:13px}
+.kv div:nth-child(odd){color:var(--ink-3)}
+.full{grid-column:1/-1}
+@media (max-width:860px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="head"><h1>Loading order…</h1></div>
+  <div class="cols" id="cols"></div>
+</div>
+<script src="/assets/common.js"></script>
+<script>
+protoBar('/thanks');
+let data = null, renewal = null;
+
+const st = (s) => ({ paid: ['ok', 'Paid'], pending: ['warn', 'Pending'], open: ['warn', 'Open'], authorized: ['ok', 'Authorized'], failed: ['bad', 'Failed'], canceled: ['bad', 'Canceled'], expired: ['bad', 'Expired'] }[s] || ['', s]);
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + (n || 28)); return x; };
+
+async function load() {
+  try { data = await api('/api/checkout/status'); }
+  catch (e) {
+    document.getElementById('head').innerHTML = `<h1>No order yet</h1><p class="muted">${esc(e.message)}</p><a class="btn primary" href="${e.status === 409 ? '/admin' : '/store'}">${e.status === 409 ? 'Connect Mollie in Loop admin' : 'Go to the product'}</a>`;
+    return;
+  }
+  render();
+}
+
+function render() {
+  const { payment: p, mandate: m, last } = data;
+  const [cls, label] = st(p.status);
+  const paid = p.status === 'paid';
+  const plan = PRODUCT.plans.find(x => x.id === last.cart.nativePlanId);
+  const next = addDays(p.paidAt || Date.now(), plan?.days);
+  document.getElementById('head').innerHTML = `
+    <div class="small muted">${esc(STORE.name)} · Order ${esc(last.orderRef)}</div>
+    <h1>${paid ? `Thank you, ${esc(last.name.split(' ')[0])}!` : p.status === 'open' ? 'Waiting for your payment' : 'Payment not completed'}</h1>
+    <div class="row" style="margin-top:6px"><span class="badge ${cls}"><span class="dot"></span>${label}</span>
+      <span class="muted small">${esc(p.method || last.method)} · €${esc(p.amount.value)}</span>
+      ${!paid && p.checkout ? `<a class="btn" href="${esc(p.checkout)}">Open Mollie payment page</a>` : ''}
+      <button class="btn" onclick="load()">Refresh</button></div>`;
+
+  const steps = [
+    [paid ? 'ok' : 'wait', 'First payment at Mollie', `${esc(p.id)} · sequenceType=<b>first</b> · ${label}`],
+    [paid ? 'ok' : '', 'Shopify order created', paid ? `Line on twin plan <span class="mono">${esc(last.cart.twinPlanId)}</span> (no contract) · tags <span class="mono">Loop-First-Order</span>` : 'After payment'],
+    [m?.status === 'valid' ? 'ok' : m ? 'wait' : '', 'SEPA Direct Debit mandate', m ? `${esc(m.id)} · ${esc(m.method)} · <b>${esc(m.status)}</b>${m.details?.consumerAccount ? ` · ${esc(m.details.consumerAccount)}` : ''}` : 'Created by Mollie when the first payment is paid'],
+    [m?.status === 'valid' ? 'ok' : '', 'Loop subscription created', m ? `Billing rail <b>Mollie</b> · contract via API (no Shopify payment method) · next charge ${next.toLocaleDateString()}` : 'Waits for the mandate'],
+  ];
+
+  document.getElementById('cols').innerHTML = `
+    <div class="card"><h3>What happened</h3><ul class="tl">${steps.map(([c, t, d]) => `<li class="${c}"><span class="ic">${c === 'ok' ? '✓' : c === 'bad' ? '!' : '·'}</span><div><b>${t}</b><div class="small muted">${d}</div></div></li>`).join('')}</ul></div>
+
+    <div class="card"><h3>Subscription <span class="badge ${m?.status === 'valid' ? 'ok' : ''}" style="margin-left:6px">${m?.status === 'valid' ? 'Active' : 'Pending'}</span></h3>
+      <div class="kv">
+        <div>Product</div><div>${esc(PRODUCT.title)}${PRODUCT.variants.length > 1 ? ' · ' + esc(last.cart.variantTitle) : ''} × ${esc(last.cart.quantity)}</div>
+        <div>Plan</div><div>${esc(last.cart.planName)} <span class="mono muted">${esc(last.cart.nativePlanId)}</span></div>
+        <div>Renewal price</div><div>${eur(last.cart.lineAmount)} + shipping</div>
+        <div>Payment method</div><div>${m ? `SEPA Direct Debit (from ${esc(p.method)})` : '—'}</div>
+        <div>Mollie customer</div><div class="mono">${esc(p.customerId)}</div>
+        <div>Next billing</div><div>${next.toLocaleDateString()}</div>
+      </div></div>
+
+    <div class="card full"><h3>Renewal (Loop's Mollie billing worker)</h3>
+      <p class="muted small" style="margin-top:-6px">On the billing date Loop charges the mandate with a <span class="mono">recurring</span> payment, creates a priced Shopify draft order, and completes it when Mollie reports <b>paid</b>. Failures go to Payment recovery.</p>
+      <div id="renewBox">${m?.status === 'valid'
+        ? '<button class="btn primary" onclick="renew()">Run renewal now</button>'
+        : '<div class="muted small">Available once the mandate is valid. Pay the first order, then Refresh.</div>'}</div>
+    </div>`;
+  if (renewal) renderRenewal();
+}
+
+async function renew() {
+  const box = document.getElementById('renewBox');
+  box.innerHTML = '<span class="spinner"></span> Charging mandate…';
+  try {
+    renewal = await api('/api/checkout/renew', { body: {} });
+    devLog('Mollie POST /v2/payments (recurring)', renewal.payment);
+    devLog('Shopify draftOrderCreate', draftOrder());
+    renderRenewal();
+  } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+function draftOrder(paymentStatus) {
+  const last = data.last;
+  return {
+    tags: ['Loop-Recurring-Order'],
+    customAttributes: [
+      { key: 'loop-billing-attempt-id', value: renewal.attemptId },
+      { key: 'mollie-payment-id', value: renewal.payment.id },
+      { key: 'mollie-mandate-id', value: renewal.payment.mandateId },
+    ],
+    lineItems: [{ variantId: `gid://shopify/ProductVariant/${last.cart.variantId}`, quantity: Number(last.cart.quantity), priceOverride: { amount: last.cart.lineAmount, currencyCode: 'EUR' } }],
+    shippingLine: { title: 'Standaard', priceWithCurrency: { amount: last.cart.shipping, currencyCode: 'EUR' } },
+    status: paymentStatus === 'paid' ? 'COMPLETED (draftOrderComplete, paymentPending:false)' : 'OPEN',
+  };
+}
+
+function renderRenewal() {
+  const p = renewal.payment;
+  const [cls, label] = st(p.status);
+  const outcome = p.status === 'paid'
+    ? '<div class="badge ok" style="margin-top:10px">Draft order completed → Shopify renewal order created</div>'
+    : p.status === 'failed' ? '<div class="badge bad" style="margin-top:10px">No order released → Payment recovery (retry + update-bank-details link)</div>' : '';
+  document.getElementById('renewBox').innerHTML = `
+    <div class="row" style="flex-wrap:wrap"><span class="badge ${cls}"><span class="dot"></span>${label}</span>
+      <span class="mono">${esc(p.id)}</span><span class="small muted">${esc(p.method)} · €${esc(p.amount.value)} · sequenceType=${esc(p.sequenceType)}</span></div>
+    ${p.changePaymentState && p.status === 'pending' ? `<div class="note" style="margin-top:10px">Test mode: SEPA DD stays pending (live: 1–2 business days). <a href="${esc(p.changePaymentState)}" target="_blank" rel="noopener">Set it to Paid or Failed at Mollie</a>, then check the status.</div>` : ''}
+    <div class="row" style="margin-top:10px"><button class="btn" onclick="checkRenewal()">Check status</button><button class="btn" onclick="renew()">Run another renewal</button></div>
+    ${outcome}
+    <div style="margin-top:12px"><div class="small muted" style="margin-bottom:6px">Shopify draft order Loop creates for this renewal</div><pre class="json">${esc(JSON.stringify(draftOrder(p.status), null, 2))}</pre></div>`;
+}
+
+async function checkRenewal() {
+  try {
+    const r = await api('/api/checkout/status?id=' + encodeURIComponent(renewal.payment.id));
+    const prev = renewal.payment.status;
+    renewal.payment = { ...renewal.payment, ...r.payment };
+    if (prev !== r.payment.status) devLog('Mollie webhook → payment ' + r.payment.status, r.payment.status === 'paid' ? 'draftOrderComplete' : r.payment.status === 'failed' ? (r.payment.details?.bankReasonCode || 'failed') + ' → Payment recovery' : '');
+    renderRenewal();
+  } catch (e) { devLog('Status error', e.message); }
+}
+load();
+</script>
+</body>
+</html>

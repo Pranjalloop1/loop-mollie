@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Storefront · product page</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+body{background:#fff}
+.hdr{display:flex;justify-content:space-between;align-items:center;padding:16px 28px;border-bottom:1px solid var(--line)}
+.hdr .name{font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.cartbtn{position:relative;background:none;border:0;font-size:14px;font-weight:600}
+.cartbtn i{position:absolute;top:-8px;right:-14px;background:#111;color:#fff;font-style:normal;font-size:11px;border-radius:999px;padding:1px 6px}
+.pdp{display:grid;grid-template-columns:1.1fr 1fr;gap:48px;max-width:1120px;margin:0 auto;padding:36px 28px 140px}
+.gallery{background:#f5f4f1;border-radius:14px;aspect-ratio:1/1;display:grid;place-items:center;overflow:hidden}
+.gallery img{width:100%;height:100%;object-fit:cover}
+h1{font-size:28px;line-height:1.2;margin:0 0 10px}
+.price{font-size:22px;font-weight:600;margin:8px 0 18px}
+.price s{color:var(--ink-3);font-weight:400;font-size:16px;margin-left:8px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:18px 0 8px}
+.pills{display:flex;flex-wrap:wrap;gap:8px}
+.pill{border:1px solid #cfcfd6;border-radius:999px;padding:9px 14px;background:#fff}
+.pill.on{border-color:#111;box-shadow:inset 0 0 0 1px #111}
+/* Loop purchase-options widget */
+.loopw{border:1px solid #dcdce3;border-radius:12px;overflow:hidden}
+.po{display:flex;gap:12px;padding:14px;align-items:flex-start;cursor:pointer;border-top:1px solid #ececf1}
+.po:first-child{border-top:0}
+.po.on{background:#faf9ff}
+.po input{width:auto;margin-top:3px;accent-color:#111}
+.po .t{font-weight:600}
+.po .save{background:#111;color:#fff;font-size:11px;font-weight:700;border-radius:4px;padding:2px 6px;margin-left:6px}
+.po select{margin-top:10px}
+.qty{display:inline-flex;border:1px solid #cfcfd6;border-radius:8px;overflow:hidden}
+.qty button{border:0;background:#fff;width:38px}
+.qty span{width:40px;display:grid;place-items:center}
+.atc{margin-top:20px;padding:15px;font-size:15px;border-radius:10px}
+.paylogos{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--ink-3);font-size:12px}
+.paylogos b{border:1px solid var(--line);border-radius:5px;padding:2px 6px;color:var(--ink-2);font-size:11px}
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:420px;max-width:100%;background:#fff;z-index:41;transform:translateX(100%);transition:.2s;display:flex;flex-direction:column}
+.open .scrim{display:block}.open .drawer{transform:none}
+.drawer header{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.drawer .items{flex:1;overflow:auto;padding:16px 20px}
+.li{display:flex;gap:12px}
+.li img{width:72px;height:72px;border-radius:8px;object-fit:cover;background:#f5f4f1}
+.drawer footer{padding:16px 20px;border-top:1px solid var(--line)}
+.modeswitch{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-3);margin-top:12px}
+.modeswitch button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 9px;font-size:12px}
+.modeswitch button.on{background:#111;color:#fff;border-color:#111}
+.chk2{margin-top:8px;background:#fff;color:#111;border:1px solid #111}
+@media (max-width:860px){.pdp{grid-template-columns:1fr;gap:24px}}
+</style>
+</head>
+<body>
+<div class="hdr"><a href="/store" class="name" id="sname" style="color:inherit;text-decoration:none"></a><button class="cartbtn" onclick="openCart()">Cart <i id="cc">0</i></button></div>
+
+<div class="pdp">
+  <div class="gallery"><img id="pimg" alt=""></div>
+  <div>
+    <div class="small muted" id="vendor"></div>
+    <h1 id="ptitle"></h1>
+    <div class="price" id="pprice"></div>
+
+    <div id="varWrap"><div class="lbl">Shade</div><div class="pills" id="vars"></div></div>
+
+    <div class="lbl">Purchase options <span class="badge loop" style="text-transform:none;letter-spacing:0;margin-left:6px">Loop widget</span></div>
+    <div class="loopw" id="loopw">
+      <label class="po" data-k="sub">
+        <input type="radio" name="po" value="sub" checked>
+        <div style="flex:1"><div><span class="t">Subscribe &amp; save</span><span class="save" id="saveTag"></span></div>
+          <div class="small muted">Skip, pause or cancel anytime. Pay with card, PayPal, iDEAL or Bancontact.</div>
+          <select id="plan"></select></div>
+        <div id="subPrice" style="font-weight:600"></div>
+      </label>
+      <label class="po" data-k="one">
+        <input type="radio" name="po" value="one">
+        <div style="flex:1"><span class="t">One-time purchase</span></div>
+        <div id="onePrice" style="font-weight:600"></div>
+      </label>
+    </div>
+
+    <div class="lbl">Quantity</div>
+    <div class="qty"><button onclick="setQty(-1)" aria-label="Less">−</button><span id="qty">1</span><button onclick="setQty(1)" aria-label="More">+</button></div>
+
+    <button class="btn dark block atc" onclick="addToCart()">Add to cart</button>
+    <div class="paylogos">Pay with <b>Visa</b><b>Mastercard</b><b>PayPal</b><b>iDEAL</b><b>Bancontact</b></div>
+  </div>
+</div>
+
+<div id="cartRoot">
+  <div class="scrim" onclick="closeCart()"></div>
+  <aside class="drawer" aria-label="Cart">
+    <header><b>Your cart</b><button class="btn" onclick="closeCart()" aria-label="Close">✕</button></header>
+    <div class="items" id="items"></div>
+    <footer id="cfoot"></footer>
+  </aside>
+</div>
+
+<script src="/assets/common.js"></script>
+<script>
+protoBar('/store');
+const P = PRODUCT;
+let variantId = P.variants[0].id, qty = 1, plusMode = true;
+document.getElementById('sname').textContent = STORE.name;
+document.getElementById('vendor').textContent = P.vendor || STORE.name;
+document.getElementById('ptitle').textContent = P.title;
+document.getElementById('pimg').src = P.image;
+document.getElementById('plan').innerHTML = P.plans.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+const maxD = Math.max(...P.plans.map(p => p.discount)); document.getElementById('saveTag').textContent = maxD ? `SAVE UP TO ${maxD}%` : '';
+if (P.variants.length < 2) document.getElementById('varWrap').style.display = 'none';
+
+function renderVariants() {
+  document.getElementById('vars').innerHTML = P.variants.map(v => `<button class="pill ${v.id === variantId ? 'on' : ''}" onclick="variantId='${v.id}';renderAll()">${esc(v.title)}</button>`).join('');
+}
+function po() { return document.querySelector('input[name=po]:checked').value; }
+function renderAll() {
+  renderVariants();
+  const v = P.variants.find(x => x.id === variantId);
+  const plan = P.plans.find(p => p.id === document.getElementById('plan').value);
+  const sub = v.price * (1 - plan.discount / 100);
+  document.getElementById('subPrice').textContent = eur(sub);
+  document.getElementById('onePrice').textContent = eur(v.price);
+  document.getElementById('pprice').innerHTML = po() === 'sub' ? `${eur(sub)}<s>${eur(v.price)}</s>` : eur(v.price);
+  document.querySelectorAll('.po').forEach(el => el.classList.toggle('on', el.dataset.k === po()));
+  const c = Cart.get(); document.getElementById('cc').textContent = c ? c.lines.reduce((a, l) => a + l.quantity, 0) : 0;
+}
+document.querySelectorAll('input[name=po]').forEach(r => r.onchange = renderAll);
+document.getElementById('plan').onchange = renderAll;
+function setQty(d) { qty = Math.max(1, qty + d); document.getElementById('qty').textContent = qty; }
+
+function addToCart() {
+  const line = { variantId, quantity: qty, planId: po() === 'sub' ? document.getElementById('plan').value : null, properties: {} };
+  Cart.set({ lines: [line], attributes: {} });
+  devLog('POST /cart/add.js', { id: variantId, quantity: qty, selling_plan: line.planId });
+  openCart();
+}
+
+function openCart() { renderCart(); document.getElementById('cartRoot').classList.add('open'); }
+function closeCart() { document.getElementById('cartRoot').classList.remove('open'); }
+function renderCart() {
+  const c = Cart.get();
+  const items = document.getElementById('items'), foot = document.getElementById('cfoot');
+  if (!c) { items.innerHTML = '<p class="muted">Your cart is empty.</p>'; foot.innerHTML = ''; return; }
+  const hasSub = c.lines.some(l => l.planId);
+  let total = 0;
+  items.innerHTML = c.lines.map(l => {
+    const lp = linePrice(l); total += lp.total;
+    return `<div class="li"><img src="${esc(P.image)}" alt=""><div style="flex:1"><b>${esc(P.title)}</b>
+      ${P.variants.length > 1 ? `<div class="small muted">${esc(lp.variant.title)}</div>` : ''}
+      <div class="small muted">${lp.plan ? esc(lp.plan.name) : 'One-time purchase'} · Qty ${l.quantity}</div></div><b>${eur(lp.total)}</b></div>`;
+  }).join('');
+  foot.innerHTML = `
+    <div class="row between" style="margin-bottom:12px"><span>Subtotal</span><b>${eur(total)}</b></div>
+    ${plusMode || !hasSub
+      ? `<button class="btn dark block" style="padding:14px" onclick="goCheckout('any')">Check out</button>
+         ${hasSub ? '<div class="small muted" style="margin-top:8px">Card, PayPal, iDEAL or Bancontact. You choose in checkout.</div>' : ''}`
+      : `<button class="btn dark block" style="padding:14px" onclick="goCheckout('card')">Check out with Visa · Mastercard · PayPal</button>
+         <button class="btn block chk2" style="padding:14px" onclick="goCheckout('local')">Check out with iDEAL · Bancontact</button>`}
+    ${hasSub ? `<div class="modeswitch">Store type:
+      <button class="${plusMode ? 'on' : ''}" onclick="plusMode=true;renderCart()">Shopify Plus (switch in checkout)</button>
+      <button class="${!plusMode ? 'on' : ''}" onclick="plusMode=false;renderCart()">Non-Plus (2 buttons)</button></div>` : ''}`;
+}
+
+function goCheckout(rail) {
+  const c = Cart.get();
+  if (rail === 'local') {
+    // Non-Plus path: theme app embed swaps native → twin plans before checkout (clear + re-add).
+    c.lines.forEach(l => { if (l.planId) { const p = P.plans.find(x => x.id === l.planId); devLog('Swap plan (theme embed)', `${p.id} → ${p.twinId}`); } });
+    c.attributes._loop_payment_rail = 'mollie';
+    devLog('POST /cart/clear.js + /cart/add.js', 'lines re-added with twin plans, properties kept; redirect /checkout?skip_shop_pay=true');
+  } else if (rail === 'card') {
+    c.attributes._loop_payment_rail = 'shopify';
+  }
+  c.entry = rail;
+  Cart.set(c);
+  location.href = '/checkout';
+}
+renderAll();
+devLog('Loop widget loaded', `${P.plans.length} plans · twins hidden from shoppers`);
+</script>
+</body>
+</html>

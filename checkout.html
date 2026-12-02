@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Checkout</title>
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+body{background:#fff}
+.co{display:grid;grid-template-columns:1fr 1fr;min-height:calc(100vh - 38px)}
+.left{padding:36px 48px 140px;display:flex;justify-content:flex-end}
+.left>div{width:100%;max-width:560px}
+.right{background:#f5f5f5;border-left:1px solid #e1e1e1;padding:36px 48px}
+.right>div{max-width:440px}
+.shop{font-size:22px;font-weight:700;margin-bottom:22px}
+h2{font-size:19px;margin:26px 0 12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.box{border:1px solid #d9d9d9;border-radius:8px;overflow:hidden}
+.box .r{padding:14px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid #d9d9d9}
+.box .r:first-child{border-top:0}
+.box .r.sel{background:#f0f5ff;border:1px solid #1773b0;margin:-1px}
+/* Loop payment switcher (Checkout UI extension) */
+.switcher{border:1px solid #d9d9d9;border-radius:8px;padding:14px;margin-bottom:12px}
+.switcher .h{font-weight:600;margin-bottom:10px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{border:1px solid #d9d9d9;background:#fff;border-radius:8px;padding:12px 10px;text-align:left}
+.seg button.on{border-color:#1773b0;box-shadow:0 0 0 1px #1773b0;background:#f0f5ff}
+.seg small{display:block;color:var(--ink-3);margin-top:2px}
+.ext-tag{font-size:11px;color:var(--loop);font-weight:600;margin-left:6px}
+.refreshing{opacity:.45;pointer-events:none;transition:opacity .15s}
+.pm .r{cursor:pointer}
+.pm img{height:22px}
+.cardform{padding:14px;background:#f7f7f7;border-top:1px solid #d9d9d9;display:grid;gap:10px}
+.pay{margin-top:22px;background:#1773b0;color:#fff;border:0;border-radius:8px;padding:17px;width:100%;font-size:16px;font-weight:600}
+.pay[disabled]{opacity:.6}
+.line{display:flex;gap:14px;align-items:center}
+.thumb{position:relative;width:64px;height:64px;border-radius:8px;border:1px solid #ddd;background:#fff;flex:none}
+.thumb img{width:100%;height:100%;object-fit:cover;border-radius:8px}
+.thumb i{position:absolute;top:-8px;right:-8px;background:#666;color:#fff;font-style:normal;font-size:12px;border-radius:999px;min-width:21px;height:21px;display:grid;place-items:center}
+.tot .row{justify-content:space-between;margin:8px 0}
+.recur{border-top:1px solid #ddd;margin-top:10px;padding-top:10px}
+.consent{font-size:12px;color:var(--ink-3);margin-top:10px}
+@media (max-width:900px){.co{grid-template-columns:1fr}.right{order:-1;border-left:0;border-bottom:1px solid #e1e1e1;padding:20px}.left{padding:20px 20px 160px}}
+</style>
+</head>
+<body>
+<div class="co">
+  <section class="left"><div>
+    <div class="shop" id="shopName"></div>
+    <div id="cancelMsg"></div>
+    <h2 style="margin-top:0">Contact</h2>
+    <input id="email" type="email" value="test.customer@example.com" aria-label="Email">
+    <h2>Delivery</h2>
+    <div class="stack">
+      <select aria-label="Country"><option>Netherlands</option><option>Belgium</option><option>Germany</option></select>
+      <div class="grid2"><input id="fn" value="Sanne" aria-label="First name"><input id="ln" value="de Vries" aria-label="Last name"></div>
+      <input value="Keizersgracht 123" aria-label="Address">
+      <div class="grid2"><input value="1015 CJ" aria-label="Postal code"><input value="Amsterdam" aria-label="City"></div>
+    </div>
+    <h2>Shipping method</h2>
+    <div class="box"><div class="r sel"><span>Standaard</span><b id="shipAmt"></b></div></div>
+
+    <h2>Payment</h2>
+    <div class="small muted" style="margin:-6px 0 10px">All transactions are secure and encrypted.</div>
+    <div id="payArea"></div>
+    <button class="pay" id="payBtn">Pay now</button>
+    <div id="payErr" style="margin-top:12px"></div>
+  </div></section>
+
+  <aside class="right"><div id="summary"></div></aside>
+</div>
+
+<script src="/assets/common.js"></script>
+<script>
+protoBar('/checkout');
+const P = PRODUCT;
+document.getElementById('shopName').textContent = STORE.name;
+document.getElementById('shipAmt').textContent = eur(SHIPPING_EUR);
+if (new URLSearchParams(location.search).get('cancelled')) document.getElementById('cancelMsg').innerHTML = '<div class="warnbox" style="margin-bottom:16px">Payment was cancelled at Mollie. Your cart is still here. Try again.</div>';
+
+const cart = Cart.get();
+if (!cart) {
+  document.querySelector('.left>div').innerHTML = '<h2>Your cart is empty</h2><a class="btn dark" href="/store">Go to the product</a>';
+  document.getElementById('summary').innerHTML = '';
+  throw new Error('empty');
+}
+const hasSub = cart.lines.some(l => l.planId);
+let rail = cart.entry === 'local' ? 'mollie' : 'shopify';   // which payment rail the subscription uses
+let localMethod = 'ideal';
+
+// The line's actual selling plan as Shopify sees it: native (recurring) or twin (one-time billing).
+function effectivePlanId(l) {
+  if (!l.planId) return null;
+  const p = P.plans.find(x => x.id === l.planId);
+  return rail === 'mollie' ? p.twinId : p.id;
+}
+
+function totals() {
+  let sub = 0; cart.lines.forEach(l => sub += linePrice(l).total);
+  return { sub, total: sub + SHIPPING_EUR };
+}
+
+function renderSummary() {
+  const t = totals();
+  const l = cart.lines[0], lp = linePrice(l);
+  document.getElementById('summary').innerHTML = `
+    ${cart.lines.map(l => { const lp = linePrice(l); return `
+    <div class="line"><div class="thumb"><img src="${esc(P.image)}" alt=""><i>${l.quantity}</i></div>
+      <div style="flex:1"><div style="font-weight:500">${esc(P.title)}</div>
+      ${P.variants.length > 1 ? `<div class="small muted">${esc(lp.variant.title)}</div>` : ''}
+      <div class="small muted">${lp.plan ? esc(lp.plan.name) : 'One-time purchase'}</div></div>
+      <div>${eur(lp.total)}</div></div>`; }).join('')}
+    <div class="tot" style="margin-top:20px">
+      <div class="row"><span>Subtotal</span><span>${eur(t.sub)}</span></div>
+      <div class="row"><span>Shipping</span><span>${eur(SHIPPING_EUR)}</span></div>
+      <div class="row" style="font-size:18px;font-weight:600"><span>Total</span><span><span class="small muted" style="font-weight:400">EUR</span> ${eur(t.total)}</span></div>
+      ${hasSub && rail === 'shopify' ? `<div class="recur row"><span>Recurring subtotal</span><span>${eur(lp.total)} every ${esc(lp.plan.every)}</span></div>` : ''}
+    </div>
+    ${hasSub && rail === 'mollie' ? `<div class="consent">By paying with ${localMethod === 'ideal' ? 'iDEAL' : localMethod === 'bancontact' ? 'Bancontact' : 'Pay by Bank'} you authorise ${esc(STORE.name)} to collect ${eur(lp.total)} every ${esc(lp.plan.every)} by SEPA Direct Debit until you cancel. <span class="ext-tag">Loop disclosure</span></div>` : ''}`;
+}
+
+function renderPay() {
+  const el = document.getElementById('payArea');
+  const sw = hasSub ? `
+    <div class="switcher"><div class="h">Choose a payment method for your subscription <span class="ext-tag">Loop checkout extension</span></div>
+      <div class="seg">
+        <button class="${rail === 'shopify' ? 'on' : ''}" onclick="switchRail('shopify')">Credit card / PayPal<small>Visa, Mastercard, PayPal</small></button>
+        <button class="${rail === 'mollie' ? 'on' : ''}" onclick="switchRail('mollie')">iDEAL / Bancontact<small>Bank payment, then direct debit</small></button>
+      </div></div>` : '';
+  const methods = rail === 'mollie' || !hasSub
+    ? [['ideal', 'iDEAL', 'https://www.mollie.com/external/icons/payment-methods/ideal.svg'],
+       ['bancontact', 'Bancontact', 'https://www.mollie.com/external/icons/payment-methods/bancontact.svg'],
+       ['paybybank', 'Pay by Bank', 'https://www.mollie.com/external/icons/payment-methods/paybybank.svg']]
+    : [];
+  let html = sw + '<div class="box pm">';
+  if (rail === 'shopify') {
+    html += `<div class="r sel"><span>Credit card</span><span class="small muted">VISA · MC · AMEX</span></div>
+      <div class="cardform"><input placeholder="Card number" disabled><div class="grid2"><input placeholder="MM / YY" disabled><input placeholder="CVC" disabled></div>
+      <div class="small muted">Card subscriptions stay on Loop's existing Shopify Payments flow (native contract). Not part of this prototype.</div></div>
+      <div class="r"><span>PayPal</span></div>`;
+  }
+  if (rail === 'mollie') {
+    html += methods.map(([id, label, img]) => `<div class="r ${localMethod === id ? 'sel' : ''}" onclick="localMethod='${id}';renderPay();renderSummary()">
+      <span class="row" style="gap:10px"><input type="radio" style="width:auto" ${localMethod === id ? 'checked' : ''}> ${label} <span class="small muted">(Mollie)</span></span><img src="${img}" alt=""></div>`).join('');
+  }
+  html += '</div>';
+  el.innerHTML = html;
+  const b = document.getElementById('payBtn');
+  b.textContent = rail === 'mollie' ? `Pay with ${localMethod === 'ideal' ? 'iDEAL' : localMethod === 'bancontact' ? 'Bancontact' : 'Pay by Bank'}` : 'Pay now';
+}
+
+async function switchRail(next) {
+  if (next === rail) return;
+  const area = document.getElementById('payArea');
+  area.classList.add('refreshing'); document.getElementById('summary').classList.add('refreshing');
+  cart.lines.forEach(l => {
+    if (!l.planId) return;
+    const p = P.plans.find(x => x.id === l.planId);
+    devLog('applyCartLinesChange (updateCartLine)', { sellingPlanId: next === 'mollie' ? p.twinId : p.id, was: next === 'mollie' ? p.id : p.twinId });
+  });
+  devLog('applyAttributeChange', { key: '_loop_payment_rail', value: next });
+  await new Promise(r => setTimeout(r, 650)); // checkout re-computes
+  rail = next;
+  cart.attributes._loop_payment_rail = next; Cart.set(cart);
+  devLog('Payment customization function', next === 'mollie' ? 'twin plans in cart → hide cards/PayPal, show Mollie methods' : 'native plans → Mollie apps hidden by Shopify, cards shown');
+  area.classList.remove('refreshing'); document.getElementById('summary').classList.remove('refreshing');
+  renderPay(); renderSummary();
+}
+
+document.getElementById('payBtn').onclick = async () => {
+  const err = document.getElementById('payErr'); err.innerHTML = '';
+  if (rail === 'shopify') { err.innerHTML = '<div class="note">Card path = Loop today (Shopify contract). Switch to <b>iDEAL / Bancontact</b> above to test the Mollie flow.</div>'; return; }
+  const l = cart.lines[0], lp = linePrice(l), t = totals();
+  const body = {
+    email: document.getElementById('email').value,
+    name: `${document.getElementById('fn').value} ${document.getElementById('ln').value}`,
+    method: localMethod, amount: t.total.toFixed(2), lineAmount: lp.total.toFixed(2), shipping: SHIPPING_EUR.toFixed(2),
+    variantId: l.variantId, variantTitle: lp.variant.title, quantity: l.quantity,
+    nativePlanId: lp.plan?.id, twinPlanId: lp.plan?.twinId, planName: lp.plan?.name,
+  };
+  const b = document.getElementById('payBtn'); b.disabled = true; b.innerHTML = '<span class="spinner"></span> Processing';
+  try {
+    const r = await api('/api/checkout/create', { body });
+    devLog('Mollie POST /v2/customers', r.customerId);
+    devLog('Mollie POST /v2/payments', { id: r.paymentId, ...r.request });
+    Cart.clear();
+    setTimeout(() => location.href = r.checkoutUrl, 600);
+  } catch (e) {
+    b.disabled = false; renderPay();
+    err.innerHTML = `<div class="err">${esc(e.message)}${e.status === 409 ? ' <a href="/admin">Open Loop admin</a>' : ''}</div>`;
+    if (e.data?.mollie) devLog('Mollie error', e.data.mollie);
+  }
+};
+
+renderPay(); renderSummary();
+if (hasSub) devLog('Checkout opened', { rail, line_selling_plan: effectivePlanId(cart.lines[0]) });
+</script>
+</body>
+</html>
